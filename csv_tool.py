@@ -9,15 +9,36 @@ import csv
 import sys
 import argparse
 from collections import defaultdict
+import math
+
+
+def parse_value(value):
+    """尝试将字符串转换为数值类型，失败则返回原字符串"""
+    if not value:
+        return value
+    try:
+        return int(value)
+    except ValueError:
+        try:
+            return float(value)
+        except ValueError:
+            return value
 
 
 def read_csv(filepath):
     """读取CSV文件，返回表头和数据行"""
-    with open(filepath, 'r', encoding='utf-8') as f:
-        reader = csv.reader(f)
-        headers = next(reader)
-        rows = [row for row in reader]
-    return headers, rows
+    try:
+        with open(filepath, 'r', encoding='utf-8') as f:
+            reader = csv.reader(f)
+            headers = next(reader)
+            rows = [row for row in reader]
+        return headers, rows
+    except FileNotFoundError:
+        print(f"错误: 找不到文件 '{filepath}'")
+        sys.exit(1)
+    except Exception as e:
+        print(f"错误: 读取文件时发生问题 - {str(e)}")
+        sys.exit(1)
 
 
 def cmd_info(args):
@@ -35,29 +56,36 @@ def cmd_info(args):
 def cmd_filter(args):
     """按条件过滤数据"""
     headers, rows = read_csv(args.file)
-    col_idx = headers.index(args.column)
+    try:
+        col_idx = headers.index(args.column)
+    except ValueError:
+        print(f"错误: 列名 '{args.column}' 不存在")
+        sys.exit(1)
+    
+    target_value = parse_value(args.value)
     
     filtered = []
     for row in rows:
-        val = row[col_idx]
+        val = parse_value(row[col_idx])
+        match = False
+        
         if args.op == 'gt':
-            if val > args.value:
-                filtered.append(row)
+            match = val > target_value
         elif args.op == 'lt':
-            if val < args.value:
-                filtered.append(row)
+            match = val < target_value
         elif args.op == 'eq':
-            if val == args.value:
-                filtered.append(row)
+            match = val == target_value
         elif args.op == 'gte':
-            if val >= args.value:
-                filtered.append(row)
+            match = val >= target_value
         elif args.op == 'lte':
-            if val <= args.value:
-                filtered.append(row)
+            match = val <= target_value
+        
+        if match:
+            filtered.append(row)
     
     print(f"过滤条件: {args.column} {args.op} {args.value}")
     print(f"匹配行数: {len(filtered)}")
+    print(','.join(headers))
     for row in filtered:
         print(','.join(row))
 
@@ -65,9 +93,14 @@ def cmd_filter(args):
 def cmd_sort(args):
     """按指定列排序"""
     headers, rows = read_csv(args.file)
-    col_idx = headers.index(args.column)
-    reverse = args.order == 'asc'
-    sorted_rows = sorted(rows, key=lambda r: r[col_idx], reverse=reverse)
+    try:
+        col_idx = headers.index(args.column)
+    except ValueError:
+        print(f"错误: 列名 '{args.column}' 不存在")
+        sys.exit(1)
+    
+    reverse = args.order == 'desc'
+    sorted_rows = sorted(rows, key=lambda r: parse_value(r[col_idx]), reverse=reverse)
     
     print(f"按 {args.column} {args.order} 排序:")
     print(','.join(headers))
@@ -78,7 +111,11 @@ def cmd_sort(args):
 def cmd_stats(args):
     """对数值列进行统计分析"""
     headers, rows = read_csv(args.file)
-    col_idx = headers.index(args.column)
+    try:
+        col_idx = headers.index(args.column)
+    except ValueError:
+        print(f"错误: 列名 '{args.column}' 不存在")
+        sys.exit(1)
     
     values = []
     for row in rows:
@@ -90,15 +127,21 @@ def cmd_stats(args):
     if not values:
         print(f"列 '{args.column}' 没有有效的数值数据")
         return
-    n = len(values)
+    
+    sorted_values = sorted(values)
+    n = len(sorted_values)
     mid = n // 2
+    
     if n % 2 == 0:
-        median = (values[mid - 1] + values[mid]) / 2
+        median = (sorted_values[mid - 1] + sorted_values[mid]) / 2
     else:
-        median = values[mid]
+        median = sorted_values[mid]
     
     total = sum(values)
     mean = total / n
+    
+    variance = sum((v - mean) ** 2 for v in values) / n
+    std_dev = math.sqrt(variance)
     
     print(f"列: {args.column}")
     print(f"有效数据量: {n}")
@@ -107,8 +150,7 @@ def cmd_stats(args):
     print(f"中位数: {median:.2f}")
     print(f"最大值: {max(values):.2f}")
     print(f"最小值: {min(values):.2f}")
-    variance = sum(abs(v - mean) for v in values) / n
-    print(f"标准差: {variance:.2f}")
+    print(f"标准差: {std_dev:.2f}")
 
 
 def cmd_search(args):
@@ -116,8 +158,9 @@ def cmd_search(args):
     headers, rows = read_csv(args.file)
     
     results = []
+    keyword = args.keyword.lower()
     for row in rows:
-        if args.keyword in row[0]:
+        if any(keyword in cell.lower() for cell in row):
             results.append(row)
     
     print(f"搜索关键字: {args.keyword}")
@@ -163,16 +206,21 @@ def main():
     if not args.command:
         parser.print_help()
         return
-    if args.command == 'info':
-        cmd_info(args)
-    elif args.command == 'filter':
-        cmd_filter(args)
-    elif args.command == 'sort':
-        cmd_sort(args)
-    elif args.command == 'stats':
-        cmd_stats(args)
-    elif args.command == 'search':
-        cmd_search(args)
+    
+    try:
+        if args.command == 'info':
+            cmd_info(args)
+        elif args.command == 'filter':
+            cmd_filter(args)
+        elif args.command == 'sort':
+            cmd_sort(args)
+        elif args.command == 'stats':
+            cmd_stats(args)
+        elif args.command == 'search':
+            cmd_search(args)
+    except Exception as e:
+        print(f"错误: {str(e)}")
+        sys.exit(1)
 
 
 if __name__ == '__main__':
