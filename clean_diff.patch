@@ -1,0 +1,134 @@
+diff --git a/csv_tool.py b/csv_tool.py
+index eb11378..a57955c 100644
+--- a/csv_tool.py
++++ b/csv_tool.py
+@@ -8,11 +8,16 @@ CSV Processor CLI - 涓€涓畝鍗曠殑CSV鏂囦欢鍛戒护琛屽鐞嗗伐鍏? import csv
+ import sys
+ import argparse
++import os
++import math
+ from collections import defaultdict
+ 
+ 
+ def read_csv(filepath):
+     """璇诲彇CSV鏂囦欢锛岃繑鍥炶〃澶村拰鏁版嵁琛?""
++    if not os.path.exists(filepath):
++        print(f"閿欒: 鏂囦欢 '{filepath}' 涓嶅瓨鍦?)
++        sys.exit(1)
+     with open(filepath, 'r', encoding='utf-8') as f:
+         reader = csv.reader(f)
+         headers = next(reader)
+@@ -32,32 +37,44 @@ def cmd_info(args):
+         print(f"  {i}: {row}")
+ 
+ 
++def try_convert_number(val):
++    """灏濊瘯灏嗗瓧绗︿覆杞崲涓烘暟瀛楋紝濡傛灉澶辫触杩斿洖鍘熷瓧绗︿覆"""
++    try:
++        return float(val)
++    except ValueError:
++        return val
++
++
+ def cmd_filter(args):
+     """鎸夋潯浠惰繃婊ゆ暟鎹?""
+     headers, rows = read_csv(args.file)
+     col_idx = headers.index(args.column)
+     
++    # 灏濊瘯灏嗘瘮杈冨€艰浆鎹负鏁板瓧
++    compare_val = try_convert_number(args.value)
++    
+     filtered = []
+     for row in rows:
+-        val = row[col_idx]
++        val = try_convert_number(row[col_idx])
+         if args.op == 'gt':
+-            if val > args.value:
++            if val > compare_val:
+                 filtered.append(row)
+         elif args.op == 'lt':
+-            if val < args.value:
++            if val < compare_val:
+                 filtered.append(row)
+         elif args.op == 'eq':
+-            if val == args.value:
++            if val == compare_val:
+                 filtered.append(row)
+         elif args.op == 'gte':
+-            if val >= args.value:
++            if val >= compare_val:
+                 filtered.append(row)
+         elif args.op == 'lte':
+-            if val <= args.value:
++            if val <= compare_val:
+                 filtered.append(row)
+     
+     print(f"杩囨护鏉′欢: {args.column} {args.op} {args.value}")
+     print(f"鍖归厤琛屾暟: {len(filtered)}")
++    print(','.join(headers))
+     for row in filtered:
+         print(','.join(row))
+ 
+@@ -66,8 +83,17 @@ def cmd_sort(args):
+     """鎸夋寚瀹氬垪鎺掑簭"""
+     headers, rows = read_csv(args.file)
+     col_idx = headers.index(args.column)
+-    reverse = args.order == 'asc'
+-    sorted_rows = sorted(rows, key=lambda r: r[col_idx], reverse=reverse)
++    reverse = args.order == 'desc'
++    
++    # 灏濊瘯鏁板€兼帓搴忥紝濡傛灉澶辫触鍒欐寜瀛楃涓叉帓搴?+    def sort_key(r):
++        val = r[col_idx]
++        try:
++            return (0, float(val))
++        except ValueError:
++            return (1, val)
++    
++    sorted_rows = sorted(rows, key=sort_key, reverse=reverse)
+     
+     print(f"鎸?{args.column} {args.order} 鎺掑簭:")
+     print(','.join(headers))
+@@ -90,15 +116,22 @@ def cmd_stats(args):
+     if not values:
+         print(f"鍒?'{args.column}' 娌℃湁鏈夋晥鐨勬暟鍊兼暟鎹?)
+         return
++    
+     n = len(values)
++    total = sum(values)
++    mean = total / n
++    
++    # 璁＄畻涓綅鏁帮紙闇€瑕佸厛鎺掑簭锛?+    sorted_values = sorted(values)
+     mid = n // 2
+     if n % 2 == 0:
+-        median = (values[mid - 1] + values[mid]) / 2
++        median = (sorted_values[mid - 1] + sorted_values[mid]) / 2
+     else:
+-        median = values[mid]
++        median = sorted_values[mid]
+     
+-    total = sum(values)
+-    mean = total / n
++    # 璁＄畻鏍囧噯宸紙鏂瑰樊鐨勫钩鏂规牴锛?+    variance = sum((v - mean) ** 2 for v in values) / n
++    std_dev = math.sqrt(variance)
+     
+     print(f"鍒? {args.column}")
+     print(f"鏈夋晥鏁版嵁閲? {n}")
+@@ -107,8 +140,7 @@ def cmd_stats(args):
+     print(f"涓綅鏁? {median:.2f}")
+     print(f"鏈€澶у€? {max(values):.2f}")
+     print(f"鏈€灏忓€? {min(values):.2f}")
+-    variance = sum(abs(v - mean) for v in values) / n
+-    print(f"鏍囧噯宸? {variance:.2f}")
++    print(f"鏍囧噯宸? {std_dev:.2f}")
+ 
+ 
+ def cmd_search(args):
+@@ -117,7 +149,8 @@ def cmd_search(args):
+     
+     results = []
+     for row in rows:
+-        if args.keyword in row[0]:
++        # 鎼滅储鎵€鏈夊垪锛岃€屼笉浠呮槸绗竴鍒?+        if any(args.keyword in str(cell) for cell in row):
+             results.append(row)
+     
+     print(f"鎼滅储鍏抽敭瀛? {args.keyword}")
