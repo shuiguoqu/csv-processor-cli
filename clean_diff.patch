@@ -1,0 +1,205 @@
+diff --git a/csv_tool.py b/csv_tool.py
+index eb11378..a5b3851 100644
+--- a/csv_tool.py
++++ b/csv_tool.py
+@@ -9,15 +9,36 @@ import csv
+ import sys
+ import argparse
+ from collections import defaultdict
++import math
++
++
++def parse_value(value):
++    """灏濊瘯灏嗗瓧绗︿覆杞崲涓烘暟鍊肩被鍨嬶紝澶辫触鍒欒繑鍥炲師瀛楃涓?""
++    if not value:
++        return value
++    try:
++        return int(value)
++    except ValueError:
++        try:
++            return float(value)
++        except ValueError:
++            return value
+ 
+ 
+ def read_csv(filepath):
+     """璇诲彇CSV鏂囦欢锛岃繑鍥炶〃澶村拰鏁版嵁琛?""
+-    with open(filepath, 'r', encoding='utf-8') as f:
+-        reader = csv.reader(f)
+-        headers = next(reader)
+-        rows = [row for row in reader]
+-    return headers, rows
++    try:
++        with open(filepath, 'r', encoding='utf-8') as f:
++            reader = csv.reader(f)
++            headers = next(reader)
++            rows = [row for row in reader]
++        return headers, rows
++    except FileNotFoundError:
++        print(f"閿欒: 鎵句笉鍒版枃浠?'{filepath}'")
++        sys.exit(1)
++    except Exception as e:
++        print(f"閿欒: 璇诲彇鏂囦欢鏃跺彂鐢熼棶棰?- {str(e)}")
++        sys.exit(1)
+ 
+ 
+ def cmd_info(args):
+@@ -35,29 +56,36 @@ def cmd_info(args):
+ def cmd_filter(args):
+     """鎸夋潯浠惰繃婊ゆ暟鎹?""
+     headers, rows = read_csv(args.file)
+-    col_idx = headers.index(args.column)
++    try:
++        col_idx = headers.index(args.column)
++    except ValueError:
++        print(f"閿欒: 鍒楀悕 '{args.column}' 涓嶅瓨鍦?)
++        sys.exit(1)
++    
++    target_value = parse_value(args.value)
+     
+     filtered = []
+     for row in rows:
+-        val = row[col_idx]
++        val = parse_value(row[col_idx])
++        match = False
++        
+         if args.op == 'gt':
+-            if val > args.value:
+-                filtered.append(row)
++            match = val > target_value
+         elif args.op == 'lt':
+-            if val < args.value:
+-                filtered.append(row)
++            match = val < target_value
+         elif args.op == 'eq':
+-            if val == args.value:
+-                filtered.append(row)
++            match = val == target_value
+         elif args.op == 'gte':
+-            if val >= args.value:
+-                filtered.append(row)
++            match = val >= target_value
+         elif args.op == 'lte':
+-            if val <= args.value:
+-                filtered.append(row)
++            match = val <= target_value
++        
++        if match:
++            filtered.append(row)
+     
+     print(f"杩囨护鏉′欢: {args.column} {args.op} {args.value}")
+     print(f"鍖归厤琛屾暟: {len(filtered)}")
++    print(','.join(headers))
+     for row in filtered:
+         print(','.join(row))
+ 
+@@ -65,9 +93,14 @@ def cmd_filter(args):
+ def cmd_sort(args):
+     """鎸夋寚瀹氬垪鎺掑簭"""
+     headers, rows = read_csv(args.file)
+-    col_idx = headers.index(args.column)
+-    reverse = args.order == 'asc'
+-    sorted_rows = sorted(rows, key=lambda r: r[col_idx], reverse=reverse)
++    try:
++        col_idx = headers.index(args.column)
++    except ValueError:
++        print(f"閿欒: 鍒楀悕 '{args.column}' 涓嶅瓨鍦?)
++        sys.exit(1)
++    
++    reverse = args.order == 'desc'
++    sorted_rows = sorted(rows, key=lambda r: parse_value(r[col_idx]), reverse=reverse)
+     
+     print(f"鎸?{args.column} {args.order} 鎺掑簭:")
+     print(','.join(headers))
+@@ -78,7 +111,11 @@ def cmd_sort(args):
+ def cmd_stats(args):
+     """瀵规暟鍊煎垪杩涜缁熻鍒嗘瀽"""
+     headers, rows = read_csv(args.file)
+-    col_idx = headers.index(args.column)
++    try:
++        col_idx = headers.index(args.column)
++    except ValueError:
++        print(f"閿欒: 鍒楀悕 '{args.column}' 涓嶅瓨鍦?)
++        sys.exit(1)
+     
+     values = []
+     for row in rows:
+@@ -90,16 +127,22 @@ def cmd_stats(args):
+     if not values:
+         print(f"鍒?'{args.column}' 娌℃湁鏈夋晥鐨勬暟鍊兼暟鎹?)
+         return
+-    n = len(values)
++    
++    sorted_values = sorted(values)
++    n = len(sorted_values)
+     mid = n // 2
++    
+     if n % 2 == 0:
+-        median = (values[mid - 1] + values[mid]) / 2
++        median = (sorted_values[mid - 1] + sorted_values[mid]) / 2
+     else:
+-        median = values[mid]
++        median = sorted_values[mid]
+     
+     total = sum(values)
+     mean = total / n
+     
++    variance = sum((v - mean) ** 2 for v in values) / n
++    std_dev = math.sqrt(variance)
++    
+     print(f"鍒? {args.column}")
+     print(f"鏈夋晥鏁版嵁閲? {n}")
+     print(f"鎬诲拰: {total:.2f}")
+@@ -107,8 +150,7 @@ def cmd_stats(args):
+     print(f"涓綅鏁? {median:.2f}")
+     print(f"鏈€澶у€? {max(values):.2f}")
+     print(f"鏈€灏忓€? {min(values):.2f}")
+-    variance = sum(abs(v - mean) for v in values) / n
+-    print(f"鏍囧噯宸? {variance:.2f}")
++    print(f"鏍囧噯宸? {std_dev:.2f}")
+ 
+ 
+ def cmd_search(args):
+@@ -116,8 +158,9 @@ def cmd_search(args):
+     headers, rows = read_csv(args.file)
+     
+     results = []
++    keyword = args.keyword.lower()
+     for row in rows:
+-        if args.keyword in row[0]:
++        if any(keyword in cell.lower() for cell in row):
+             results.append(row)
+     
+     print(f"鎼滅储鍏抽敭瀛? {args.keyword}")
+@@ -163,16 +206,21 @@ def main():
+     if not args.command:
+         parser.print_help()
+         return
+-    if args.command == 'info':
+-        cmd_info(args)
+-    elif args.command == 'filter':
+-        cmd_filter(args)
+-    elif args.command == 'sort':
+-        cmd_sort(args)
+-    elif args.command == 'stats':
+-        cmd_stats(args)
+-    elif args.command == 'search':
+-        cmd_search(args)
++    
++    try:
++        if args.command == 'info':
++            cmd_info(args)
++        elif args.command == 'filter':
++            cmd_filter(args)
++        elif args.command == 'sort':
++            cmd_sort(args)
++        elif args.command == 'stats':
++            cmd_stats(args)
++        elif args.command == 'search':
++            cmd_search(args)
++    except Exception as e:
++        print(f"閿欒: {str(e)}")
++        sys.exit(1)
+ 
+ 
+ if __name__ == '__main__':
