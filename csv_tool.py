@@ -13,11 +13,18 @@ from collections import defaultdict
 
 def read_csv(filepath):
     """读取CSV文件，返回表头和数据行"""
-    with open(filepath, 'r', encoding='utf-8') as f:
-        reader = csv.reader(f)
-        headers = next(reader)
-        rows = [row for row in reader]
-    return headers, rows
+    try:
+        with open(filepath, 'r', encoding='utf-8') as f:
+            reader = csv.reader(f)
+            headers = next(reader)
+            rows = [row for row in reader]
+        return headers, rows
+    except FileNotFoundError:
+        print(f"错误: 文件 '{filepath}' 不存在")
+        sys.exit(1)
+    except Exception as e:
+        print(f"错误: 读取文件失败 - {e}")
+        sys.exit(1)
 
 
 def cmd_info(args):
@@ -40,24 +47,47 @@ def cmd_filter(args):
     filtered = []
     for row in rows:
         val = row[col_idx]
+        try:
+            num_val = float(val)
+            num_cmp = True
+        except ValueError:
+            num_val = val
+            num_cmp = False
+        
+        try:
+            cmp_value = float(args.value) if num_cmp else args.value
+        except ValueError:
+            cmp_value = args.value
+        
         if args.op == 'gt':
-            if val > args.value:
+            if num_cmp and num_val > cmp_value:
+                filtered.append(row)
+            elif not num_cmp and val > args.value:
                 filtered.append(row)
         elif args.op == 'lt':
-            if val < args.value:
+            if num_cmp and num_val < cmp_value:
+                filtered.append(row)
+            elif not num_cmp and val < args.value:
                 filtered.append(row)
         elif args.op == 'eq':
-            if val == args.value:
+            if num_cmp and num_val == cmp_value:
+                filtered.append(row)
+            elif not num_cmp and val == args.value:
                 filtered.append(row)
         elif args.op == 'gte':
-            if val >= args.value:
+            if num_cmp and num_val >= cmp_value:
+                filtered.append(row)
+            elif not num_cmp and val >= args.value:
                 filtered.append(row)
         elif args.op == 'lte':
-            if val <= args.value:
+            if num_cmp and num_val <= cmp_value:
+                filtered.append(row)
+            elif not num_cmp and val <= args.value:
                 filtered.append(row)
     
     print(f"过滤条件: {args.column} {args.op} {args.value}")
     print(f"匹配行数: {len(filtered)}")
+    print(','.join(headers))
     for row in filtered:
         print(','.join(row))
 
@@ -66,8 +96,16 @@ def cmd_sort(args):
     """按指定列排序"""
     headers, rows = read_csv(args.file)
     col_idx = headers.index(args.column)
-    reverse = args.order == 'asc'
-    sorted_rows = sorted(rows, key=lambda r: r[col_idx], reverse=reverse)
+    
+    def sort_key(r):
+        val = r[col_idx]
+        try:
+            return (0, float(val))
+        except ValueError:
+            return (1, val)
+    
+    reverse = args.order == 'desc'
+    sorted_rows = sorted(rows, key=sort_key, reverse=reverse)
     
     print(f"按 {args.column} {args.order} 排序:")
     print(','.join(headers))
@@ -90,6 +128,8 @@ def cmd_stats(args):
     if not values:
         print(f"列 '{args.column}' 没有有效的数值数据")
         return
+    
+    values.sort()
     n = len(values)
     mid = n // 2
     if n % 2 == 0:
@@ -100,6 +140,9 @@ def cmd_stats(args):
     total = sum(values)
     mean = total / n
     
+    variance = sum((v - mean) ** 2 for v in values) / n
+    std_dev = variance ** 0.5
+    
     print(f"列: {args.column}")
     print(f"有效数据量: {n}")
     print(f"总和: {total:.2f}")
@@ -107,8 +150,7 @@ def cmd_stats(args):
     print(f"中位数: {median:.2f}")
     print(f"最大值: {max(values):.2f}")
     print(f"最小值: {min(values):.2f}")
-    variance = sum(abs(v - mean) for v in values) / n
-    print(f"标准差: {variance:.2f}")
+    print(f"标准差: {std_dev:.2f}")
 
 
 def cmd_search(args):
@@ -117,8 +159,10 @@ def cmd_search(args):
     
     results = []
     for row in rows:
-        if args.keyword in row[0]:
-            results.append(row)
+        for cell in row:
+            if args.keyword in cell:
+                results.append(row)
+                break
     
     print(f"搜索关键字: {args.keyword}")
     print(f"匹配行数: {len(results)}")
